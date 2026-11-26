@@ -287,6 +287,14 @@ class Store:
         )
         self.conn.commit()
 
+    def ensure_download(self, paperid: str, status: str = "pending") -> None:
+        """Queue a thesis without disturbing an existing record."""
+        row = self.conn.execute(
+            "SELECT 1 FROM downloads WHERE paperid = ?", (paperid,)
+        ).fetchone()
+        if row is None:
+            self.set_download(paperid, status=status)
+
     def get_download(self, paperid: str) -> dict | None:
         row = self.conn.execute(
             "SELECT * FROM downloads WHERE paperid = ?", (paperid,)

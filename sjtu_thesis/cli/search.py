@@ -107,6 +107,8 @@ def search_command(
                 store.upsert_thesis(rec)
                 if not rec.has_fulltext:
                     store.set_download(rec.paperid, status="embargoed")
+                else:
+                    store.ensure_download(rec.paperid, status="pending")
 
         if as_json:
             typer.echo(json.dumps([asdict(r) for r in records], ensure_ascii=False, indent=2))

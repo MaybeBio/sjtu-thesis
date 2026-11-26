@@ -69,4 +69,27 @@ def test_harvest_marks_embargoed_rows(tmp_path):
     s.migrate()
     harvest(StubClient(FIXTURE.read_text("utf-8")), s, "q", with_detail=False)
     assert s.get_download("163058")["status"] == "embargoed"
-    assert s.get_download("163041") is None
+    assert s.get_download("163041")["status"] == "pending"
+
+
+def test_harvest_queues_downloadable_rows_as_pending(tmp_path):
+    from sjtu_thesis.batch import harvest
+    from sjtu_thesis.store import Store
+
+    s = Store(tmp_path / "lib.db")
+    s.migrate()
+    harvest(StubClient(FIXTURE.read_text("utf-8")), s, "q", with_detail=False)
+    assert s.get_download("163041")["status"] == "pending"
+    assert s.get_download("163058")["status"] == "embargoed"
+
+
+def test_harvest_does_not_reset_a_finished_download(tmp_path):
+    from sjtu_thesis.batch import harvest
+    from sjtu_thesis.store import Store
+
+    s = Store(tmp_path / "lib.db")
+    s.migrate()
+    harvest(StubClient(FIXTURE.read_text("utf-8")), s, "q", with_detail=False)
+    s.set_download("163041", status="done", pdf_path="/tmp/x.pdf")
+    harvest(StubClient(FIXTURE.read_text("utf-8")), s, "q", with_detail=False)
+    assert s.get_download("163041")["status"] == "done"

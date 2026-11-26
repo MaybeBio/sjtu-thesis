@@ -57,6 +57,8 @@ def harvest(
                     store.set_download(
                         record.paperid, status="embargoed", last_error="论文保密，无正文"
                     )
+            elif not dry_run:
+                store.ensure_download(record.paperid, status="pending")
             if on_progress is not None:
                 on_progress(stats["scanned"], record)
 
