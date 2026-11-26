@@ -34,8 +34,8 @@ def _text(node) -> str:
 
 
 def parse_detail(html: str) -> dict:
-    """Return the labelled fields plus ``abstract`` and ``link_type``."""
-    data: dict[str, str] = {}
+    """Return the labelled fields plus ``abstract``, ``link_type`` and ``has_fulltext``."""
+    data: dict[str, object] = {}
     if not html.strip():
         return data
 
@@ -66,6 +66,12 @@ def parse_detail(html: str) -> dict:
         if match:
             data["link_type"] = match.group(1)
             break
+
+    if "title_zh" in data:
+        # A detail page we could parse: no full-text link (or an explicit
+        # "论文保密" note) means the thesis is confidential.
+        confidential = "论文保密" in " ".join(tree.text_content().split())
+        data["has_fulltext"] = bool(data.get("link_type")) and not confidential
     return data
 
 
@@ -84,5 +90,6 @@ def enrich(rec: ThesisRecord, html: str) -> ThesisRecord:
         "degree": data.get("degree") or rec.degree,
         "year": data.get("year") or rec.year,
         "link_type": data.get("link_type") or rec.link_type,
+        "has_fulltext": data.get("has_fulltext", rec.has_fulltext),
     }
     return replace(rec, **updates)

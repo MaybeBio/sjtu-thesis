@@ -87,3 +87,53 @@ def test_empty_result_matches_real_markup():
 
     html = '<font size="-1">主题：<font color="#990000">xyz</font>，共 <font color="#990000">0 </font> 条记录</font>'
     assert is_empty_result(html) is True
+
+
+def test_client_is_safe_to_share_across_threads():
+    """Workers share one Client; cookie-jar races must not leak or crash."""
+    import threading
+
+    from sjtu_thesis.client import Client
+
+    html = "<html><table></table>共 3 条记录</html>".encode()
+
+    class ThreadedSession(FakeSession):
+        def __init__(self):
+            super().__init__([])
+            self.active = 0
+            self.max_active = 0
+
+        def get(self, url, **kw):
+            # requests.Session is not thread-safe: two overlapping calls on
+            # one session are the race we must not allow.
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+            import time as _t
+
+            _t.sleep(0.001)
+            self.calls += 1
+            self.active -= 1
+            return FakeResp(200, html)
+
+    session = ThreadedSession()
+    client = Client(session)
+    results: list[str] = []
+    errors: list[BaseException] = []
+
+    def work() -> None:
+        try:
+            for _ in range(5):
+                results.append(client.get_html("http://thesis.lib.sjtu.edu.cn/sub.asp?page=1"))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=work) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert errors == []
+    assert len(results) == 20
+    assert session.calls == 20
+    assert session.max_active == 1, "requests on one session must not overlap"

@@ -1,12 +1,27 @@
 import io
 
 
-def _jpeg(size=(120, 170)) -> bytes:
+def _make_jpeg(size=(200, 280)) -> bytes:
+    """Noise, not a white square: page bytes must pass the >5KB validation."""
+    import random
+
     from PIL import Image
 
+    rng = random.Random(0)
+    image = Image.new("RGB", size)
+    image.putdata(
+        [(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(size[0] * size[1])]
+    )
     buffer = io.BytesIO()
-    Image.new("RGB", size, "white").save(buffer, "JPEG")
+    image.save(buffer, "JPEG", quality=95)
     return buffer.getvalue()
+
+
+JPEG = _make_jpeg()
+
+
+def _jpeg() -> bytes:
+    return JPEG
 
 
 READER_HTML = """
@@ -139,3 +154,47 @@ def test_link_type_filled_from_detail_when_missing(tmp_path):
         client=FakeClient(detail=detail), store=s, rec=rec, opts=DownloadOptions(out_dir=tmp_path)
     )
     assert s.get_download("5")["status"] == "done"
+
+
+def test_embargoed_paperid_is_classified_not_failed(tmp_path):
+    from sjtu_thesis.download import DownloadOptions, download_one
+    from sjtu_thesis.models import ThesisRecord
+    from sjtu_thesis.store import Store
+
+    class EmbargoClient(FakeClient):
+        def get_html(self, url, **kwargs):
+            if "sub2.asp" in url:
+                return (
+                    "<html><table><tr><td>中文题名：</td><td>某保密论文</td></tr></table>"
+                    "<font>论文保密</font></html>"
+                )
+            return READER_HTML
+
+    s = Store(tmp_path / "lib.db")
+    s.migrate()
+    rec = ThesisRecord("77", "", "", "", "")
+    out = download_one(
+        client=EmbargoClient(), store=s, rec=rec, opts=DownloadOptions(out_dir=tmp_path)
+    )
+    assert out["status"] == "embargoed"
+    assert s.get_download("77")["status"] == "embargoed"
+
+
+def test_download_one_reports_page_progress(tmp_path):
+    from sjtu_thesis.download import DownloadOptions, download_one
+    from sjtu_thesis.models import ThesisRecord
+    from sjtu_thesis.store import Store
+
+    s = Store(tmp_path / "lib.db")
+    s.migrate()
+    seen: list[tuple[str, int, int]] = []
+    rec = ThesisRecord("6", "题名", "作者", "2025", "硕士")
+    download_one(
+        client=FakeClient(),
+        store=s,
+        rec=rec,
+        opts=DownloadOptions(
+            out_dir=tmp_path, on_page=lambda pid, done, total: seen.append((pid, done, total))
+        ),
+    )
+    assert seen == [("6", 1, 2), ("6", 2, 2)]

@@ -19,7 +19,12 @@ def open_store():
 
 
 def make_client():
-    """Build an HTTP client from the saved session, or fail asking for login."""
+    """Build an HTTP client from the saved session, or fail asking for login.
+
+    The refresh callback reseats the client's own session: saving the new
+    cookies to disk is not enough, because the retry would otherwise repeat
+    the request with the expired cookie it was built with.
+    """
     from ..auth import AuthStore, refresh, state_to_session
     from ..client import Client
     from ..errors import AuthRequired
@@ -30,11 +35,19 @@ def make_client():
     if state is None:
         raise AuthRequired("尚未登录，请先运行 `sjtu-thesis login`。")
 
+    latest = {"state": state}
+
+    client: Client | None = None
+
     def _refresh() -> bool:
-        fresh = refresh(state)
+        fresh = refresh(latest["state"])
         if fresh is None:
             return False
         store.save(fresh)
+        latest["state"] = fresh
+        if client is not None:
+            client.set_session(state_to_session(fresh))
         return True
 
-    return Client(state_to_session(state), refresh=_refresh)
+    client = Client(state_to_session(state), refresh=_refresh)
+    return client

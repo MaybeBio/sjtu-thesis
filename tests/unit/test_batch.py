@@ -93,3 +93,17 @@ def test_harvest_does_not_reset_a_finished_download(tmp_path):
     s.set_download("163041", status="done", pdf_path="/tmp/x.pdf")
     harvest(StubClient(FIXTURE.read_text("utf-8")), s, "q", with_detail=False)
     assert s.get_download("163041")["status"] == "done"
+
+
+def test_harvest_flags_the_safety_limit(tmp_path, monkeypatch):
+    from sjtu_thesis import batch
+    from sjtu_thesis.store import Store
+
+    monkeypatch.setattr(batch, "MAX_PAGES_SAFETY", 2)
+    s = Store(tmp_path / "lib.db")
+    s.migrate()
+    stats = batch.harvest(
+        StubClient(FIXTURE.read_text("utf-8")), s, "q", all_pages=True,
+        max_pages=None, with_detail=False,
+    )
+    assert stats["truncated"] is True

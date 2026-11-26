@@ -18,7 +18,7 @@ from pathlib import Path
 from PIL import Image
 
 from .client import Client
-from .errors import CampusNetworkRequired, ImageNotReady
+from .errors import CampusNetworkRequired, ImageNotReady, StorageError
 from .models import ReadSession
 from .reader import READER_BASE, image_url
 
@@ -61,6 +61,7 @@ class PageFetcher:
         timeout: float = 120.0,
         retry_delay: float = 3.0,
         referer: str | None = None,
+        on_page: Callable[[int, int], None] | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -71,6 +72,7 @@ class PageFetcher:
         self._timeout = timeout
         self._retry_delay = retry_delay
         self._referer = referer or f"{READER_BASE}pdfindex.jsp?fid={read.fid}"
+        self._on_page = on_page
         self._sleep = sleep
         self._clock = clock
 
@@ -83,26 +85,53 @@ class PageFetcher:
             raise
         except Exception:
             return page, False
+        # A 200 that is not a decodable JPEG must never land on disk and be
+        # counted as a page: the PDF would fail later with a generic error.
+        if not validate_jpeg(data):
+            return page, False
         target = _page_path(self._workdir, page)
         tmp = target.with_suffix(".part")
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
+        try:
+            tmp.write_bytes(data)
+            os.replace(tmp, target)
+        except OSError as exc:
+            raise StorageError(f"写入页面文件失败：{exc}") from exc
         return page, True
 
-    def _round(self, pages: list[int]) -> tuple[list[int], list[int]]:
+    def _round(
+        self,
+        pages: list[int],
+        deadline: float | None = None,
+        on_progress: Callable[[], None] | None = None,
+    ) -> tuple[list[int], list[int]]:
         done: list[int] = []
         failed: list[int] = []
         with ThreadPoolExecutor(max_workers=self._workers) as pool:
             futures = {pool.submit(self._fetch, n): n for n in pages}
-            for future in as_completed(futures):
-                try:
-                    page, ok = future.result()
-                except CampusNetworkRequired:
-                    raise
-                except Exception:
-                    page, ok = futures[future], False
-                (done if ok else failed).append(page)
-        return sorted(done), sorted(failed)
+            remaining = None
+            if deadline is not None:
+                remaining = max(0.0, deadline - self._clock())
+            try:
+                for future in as_completed(futures, timeout=remaining):
+                    try:
+                        page, ok = future.result()
+                    except (CampusNetworkRequired, StorageError):
+                        # A blocked campus egress or a full disk will not fix
+                        # itself by retrying a page.
+                        raise
+                    except Exception:
+                        page, ok = futures[future], False
+                    (done if ok else failed).append(page)
+                    if on_progress is not None:
+                        on_progress()
+            except TimeoutError:
+                # The deadline is a wall-clock bound: stop waiting and report
+                # whatever has not arrived.
+                for future, page in futures.items():
+                    if not future.done():
+                        future.cancel()
+                        failed.append(page)
+        return sorted(set(done)), sorted(set(failed))
 
     # -- public ------------------------------------------------------------
     def ensure_all(self) -> tuple[list[int], list[int]]:
@@ -118,13 +147,22 @@ class PageFetcher:
                 pending.append(page)
 
         start = self._clock()
+        deadline = start + self._timeout
+        done_total = len(ok)
+
+        def bump() -> None:
+            nonlocal done_total
+            done_total += 1
+            if self._on_page is not None:
+                self._on_page(done_total, total)
+
         delay = self._retry_delay
         while pending:
-            done, pending = self._round(pending)
+            done, pending = self._round(pending, deadline=deadline, on_progress=bump)
             ok.extend(done)
             if not pending:
                 break
-            if self._clock() - start >= self._timeout:
+            if self._clock() >= deadline:
                 break
             self._sleep(delay)
             delay = min(delay * 2, MAX_RETRY_DELAY)

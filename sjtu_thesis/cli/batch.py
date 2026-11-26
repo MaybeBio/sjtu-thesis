@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
+from rich.console import Console
+from rich.progress import Progress, TextColumn, TimeElapsedColumn
 
 from ..batch import harvest, retry_failed, run_queue
 from ..download import DownloadOptions
@@ -13,6 +15,7 @@ from .common import EXIT_FAIL, handle_errors
 from .deps import make_client, open_store
 
 batch_app = typer.Typer(no_args_is_help=True, help="批量采集元数据与排队下载。")
+console = Console()
 
 
 @batch_app.command("harvest")
@@ -52,6 +55,11 @@ def harvest_command(
                 f"扫描 {stats['scanned']} 条，写入 {stats['saved']} 条，"
                 f"保密 {stats['embargoed']} 条，共 {stats['pages']} 页。"
             )
+            if stats.get("truncated"):
+                typer.echo(
+                    "已达到单次抓取的页数上限，结果不完整；请缩小检索范围后分批采集。",
+                    err=True,
+                )
 
 
 @batch_app.command("download")
@@ -111,7 +119,19 @@ def batch_download_command(
             page_timeout=page_timeout,
             allow_placeholders=allow_placeholders,
         )
-        stats = run_queue(client, store, opts=opts, status=target_status)
+        with Progress(
+            TextColumn("[progress.description]{task.description}"),
+            TimeElapsedColumn(),
+            console=console,
+            transient=True,
+        ) as progress:
+            task = progress.add_task(f"队列 {len(queue)} 篇", total=None)
+
+            def on_page(paperid: str, done: int, total: int) -> None:
+                progress.update(task, description=f"[cyan]{paperid}[/cyan] {done}/{total} 页")
+
+            opts.on_page = on_page
+            stats = run_queue(client, store, opts=opts, status=target_status)
         typer.echo(
             f"完成 {stats['done']}，失败 {stats['failed']}，"
             f"保密 {stats['embargoed']}，共 {stats['total']} 篇。"

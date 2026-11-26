@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from .errors import (
     CampusNetworkRequired,
     IncompleteThesis,
     ResolveError,
+    StorageError,
 )
 from .images import PageFetcher
 from .models import ThesisRecord
@@ -33,6 +35,7 @@ class DownloadOptions:
     force: bool = False
     keep_images: bool = False
     allow_placeholders: bool = False
+    on_page: Callable[[str, int, int], None] | None = None
 
 
 def _result(rec: ThesisRecord, status: str, **extra) -> dict:
@@ -65,11 +68,12 @@ def _prune_empty_parent(work: Path) -> None:
         pass
 
 
-def _link_type(client, rec: ThesisRecord) -> str:
-    if rec.link_type:
-        return rec.link_type
+def _detail_data(client, rec: ThesisRecord) -> dict:
+    """Fetch the detail page only when we still need something from it."""
+    if rec.link_type and rec.has_fulltext:
+        return {}
     html = client.get_html(DETAIL_URL.format(paperid=rec.paperid), expect_table=True)
-    return parse_detail(html).get("link_type") or "yanjiu"
+    return parse_detail(html)
 
 
 def download_one(client, store: Store, rec: ThesisRecord, opts: DownloadOptions) -> dict:
@@ -94,7 +98,13 @@ def download_one(client, store: Store, rec: ThesisRecord, opts: DownloadOptions)
     attempts = int(existing.get("attempts") or 0) + 1
     try:
         store.set_download(rec.paperid, status="resolving", attempts=attempts, last_error=None)
-        link_type = _link_type(client, rec)
+        detail = _detail_data(client, rec)
+        if detail.get("has_fulltext") is False:
+            store.set_download(
+                rec.paperid, status="embargoed", last_error="论文保密，无正文"
+            )
+            return _result(rec, "embargoed")
+        link_type = detail.get("link_type") or rec.link_type or "yanjiu"
         fid = resolve_fid(client, rec.paperid, link_type)
         store.set_download(rec.paperid, status="downloading", fid=fid)
 
@@ -106,12 +116,18 @@ def download_one(client, store: Store, rec: ThesisRecord, opts: DownloadOptions)
             pages_done=0,
         )
 
+        progress = None
+        if opts.on_page is not None:
+            reporter = opts.on_page
+            progress = lambda done, total: reporter(rec.paperid, done, total)  # noqa: E731
+
         ok, missing = PageFetcher(
             client,
             read,
             work,
             workers=opts.page_workers,
             timeout=opts.page_timeout,
+            on_page=progress,
         ).ensure_all()
         store.set_download(rec.paperid, pages_done=len(ok), missing_pages=missing)
 
@@ -158,7 +174,7 @@ def download_one(client, store: Store, rec: ThesisRecord, opts: DownloadOptions)
             pages=built.pages,
             missing=built.missing,
         )
-    except (AuthRequired, CampusNetworkRequired):
+    except (AuthRequired, CampusNetworkRequired, StorageError):
         store.set_download(rec.paperid, status="failed", last_error="网络或登录状态异常")
         raise
     except IncompleteThesis as exc:

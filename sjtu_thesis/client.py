@@ -10,6 +10,7 @@ can react correctly instead of retrying blindly.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from collections.abc import Callable
 
@@ -66,6 +67,10 @@ class Client:
         self._sleep = sleep
         self._timeout = timeout
         self._last_request = 0.0
+        # One Client is shared by the downloader's worker threads, and
+        # requests.Session is not thread-safe. Requests are already paced at
+        # >= min_interval, so serialising them costs nothing real.
+        self._request_lock = threading.Lock()
 
     # -- internals ---------------------------------------------------------
     def _throttle(self) -> None:
@@ -82,16 +87,25 @@ class Client:
         referer: str | None = None,
         allow_redirects: bool = True,
     ) -> requests.Response:
-        self._throttle()
         headers = {"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9"}
         if referer:
             headers["Referer"] = referer
-        return self._sess.get(
-            url, headers=headers, allow_redirects=allow_redirects, timeout=self._timeout
-        )
+        with self._request_lock:
+            self._throttle()
+            return self._sess.get(
+                url, headers=headers, allow_redirects=allow_redirects, timeout=self._timeout
+            )
 
     def _try_refresh(self) -> bool:
         return bool(self._refresh and self._refresh())
+
+    def set_session(self, sess: requests.Session) -> None:
+        """Swap the underlying session (used after a silent re-login)."""
+        self._sess = sess
+
+    def refresh_session(self) -> bool:
+        """Public hook for callers that walk redirects themselves."""
+        return self._try_refresh()
 
     # -- public ------------------------------------------------------------
     def request(

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.progress import Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 
 from ..detail import enrich
@@ -111,7 +112,19 @@ def download_command(
             allow_placeholders=allow_placeholders,
         )
         client = make_client()
-        results = _run(records, client, store, opts)
+        with Progress(
+            TextColumn("[progress.description]{task.description}"),
+            TimeElapsedColumn(),
+            console=console,
+            transient=True,
+        ) as progress:
+            task = progress.add_task("下载中…", total=None)
+
+            def on_page(paperid: str, done: int, total: int) -> None:
+                progress.update(task, description=f"[cyan]{paperid}[/cyan] {done}/{total} 页")
+
+            opts.on_page = on_page
+            results = _run(records, client, store, opts)
         _report(results)
 
         if any(r["status"] not in ("done", "embargoed") for r in results):

@@ -7,8 +7,8 @@ from urllib.parse import urljoin
 
 import lxml.html as LH
 
-from .client import Client
-from .errors import ResolveError
+from .client import LOGIN_HOST, Client
+from .errors import AuthRequired, ResolveError
 from .models import ReadSession
 
 READER_BASE = "http://thesis.lib.sjtu.edu.cn:8443/read/"
@@ -32,6 +32,11 @@ def resolve_fid(client: Client, paperid: str, link_type: str = "yanjiu") -> str:
             return fid
         resp = client.request(url, allow_redirects=False)
         location = resp.headers.get("Location")
+        if location and LOGIN_HOST in location:
+            # The session lapsed mid-run: refresh once, then replay the hop.
+            if client.refresh_session():
+                continue
+            raise AuthRequired("登录状态已失效，请先运行 `sjtu-thesis login`。")
         if resp.status_code in (301, 302, 303, 307, 308) and location:
             url = urljoin(url, location)
             continue

@@ -30,7 +30,7 @@ def harvest(
     on_progress: Callable[[int, ThesisRecord], None] | None = None,
 ) -> dict:
     """Walk the result pages and store every row; returns a small summary."""
-    stats = {"scanned": 0, "saved": 0, "embargoed": 0, "pages": 0}
+    stats = {"scanned": 0, "saved": 0, "embargoed": 0, "pages": 0, "truncated": False}
     page = 1
     last_page = 1
 
@@ -68,6 +68,11 @@ def harvest(
                 break
         elif page > (max_pages or 1):
             break
+
+    if all_pages and last_page > stats["pages"]:
+        # The safety guard stopped us short: say so rather than pretend the
+        # library is complete.
+        stats["truncated"] = True
 
     return stats
 

@@ -44,6 +44,10 @@ class TransientError(SjtuThesisError):
     """A retryable network/server failure."""
 
 
+class StorageError(SjtuThesisError):
+    """Writing to disk failed (full, read-only, permission denied)."""
+
+
 class Embargoed(SjtuThesisError):
     """The thesis is confidential and has no full text."""
 

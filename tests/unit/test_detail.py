@@ -36,3 +36,21 @@ def test_parse_detail_reads_all_labelled_fields():
     assert d["degree"] == "硕士" and d["year"] == "2025"
     assert d["mentor"] == "马汝辉"
     assert d["title_en"].startswith("Federated learning")
+
+
+def test_embargoed_detail_page_marks_no_fulltext():
+    from sjtu_thesis.detail import parse_detail
+
+    html = (
+        "<html><body><table>"
+        "<tr><td>中文题名：</td><td>某保密论文</td></tr>"
+        "</table><font>论文保密</font></body></html>"
+    )
+    assert parse_detail(html)["has_fulltext"] is False
+
+
+def test_normal_detail_page_marks_fulltext():
+    from sjtu_thesis.detail import parse_detail
+
+    data = parse_detail(FIXTURE.read_text("utf-8"))
+    assert data["has_fulltext"] is True
