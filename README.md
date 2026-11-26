@@ -27,20 +27,34 @@
 
 ## 🚀 快速开始
 
+**安装**（任选其一，包都一样）
+
 ```bash
-git clone https://github.com/MaybeBio/sjtu-thesis && cd sjtu-thesis
-uv venv .venv && uv pip install -e .
-.venv/bin/python -m playwright install chromium   # 仅登录需要
-source .venv/bin/activate                          # 之后直接用 sjtu-thesis
+pipx install sjtu-thesis          # 推荐：独立环境，命令直接可用
+uv tool install sjtu-thesis       # 等价，uv 用户首选
+pip install --user sjtu-thesis    # 已习惯 pip 时；系统 Python 可能被 PEP 668 拦截
 ```
 
-> 想装成全局命令：`pipx install .`（之后用 pipx 环境里的 python 执行上面那行 playwright 安装）。
+```bash
+uvx playwright install chromium   # 首次使用前跑一次（浏览器不在包里，约 130 MB）
+```
 
 ```bash
 sjtu-thesis login                      # ① 手机扫码（交我办 / 微信），只需一次
 sjtu-thesis search "量子纠缠" --by title --save   # ② 检索并入本地库
 sjtu-thesis download 160315            # ③ 下载、合成 PDF 到 ./theses
 ```
+
+<details>
+<summary>从源码安装（开发或需要最新代码）</summary>
+
+```bash
+git clone https://github.com/MaybeBio/sjtu-thesis && cd sjtu-thesis
+uv venv .venv && uv pip install -e ".[dev]"
+.venv/bin/python -m playwright install chromium
+source .venv/bin/activate
+```
+</details>
 
 ## 🧰 命令速查
 
