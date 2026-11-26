@@ -313,3 +313,18 @@ class Store:
             "SELECT COALESCE(SUM(bytes), 0) FROM downloads WHERE status = 'done'"
         ).fetchone()[0]
         return {"theses": theses, "downloads": by_status, "bytes": total_bytes}
+
+    def list_theses_with_downloads(
+        self, status: str | None = None, limit: int = 100000
+    ) -> list[dict]:
+        """Theses joined with their download row (LEFT JOIN: metadata-only rows count)."""
+        where = "WHERE d.status = ?" if status else ""
+        params: tuple = (status, limit) if status else (limit,)
+        rows = self.conn.execute(
+            "SELECT t.*, d.status AS status, d.pdf_path, d.pages_total, d.pages_done, "
+            "d.incomplete, d.missing_pages, d.bytes, d.sha256 "
+            "FROM theses t LEFT JOIN downloads d ON d.paperid = t.paperid "
+            f"{where} ORDER BY t.year DESC, t.author LIMIT ?",
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]

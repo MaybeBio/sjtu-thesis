@@ -155,3 +155,99 @@ def lib_verify_command(
                 typer.echo("已重置为 pending，可重新下载。", err=True)
             raise SystemExit(EXIT_FAIL)
         typer.echo("全部通过。")
+
+
+EXPORT_COLUMNS = (
+    "paperid",
+    "title_zh",
+    "title_en",
+    "author",
+    "mentor",
+    "degree",
+    "year",
+    "department",
+    "major",
+    "keywords",
+    "pdf_path",
+    "pages_done",
+    "pages_total",
+    "incomplete",
+)
+
+
+CSV_HEADERS = {
+    "paperid": "paperid",
+    "title_zh": "题名",
+    "title_en": "英文题名",
+    "author": "作者",
+    "mentor": "导师",
+    "degree": "学位",
+    "year": "年份",
+    "department": "院系",
+    "major": "专业",
+    "keywords": "关键词",
+    "pdf_path": "文件路径",
+    "pages_done": "已下载页数",
+    "pages_total": "总页数",
+    "incomplete": "缺页标记",
+}
+
+
+def export_rows(rows: list[dict], fmt: str) -> str:
+    """Render library rows as CSV, JSON or BibTeX."""
+    fmt = (fmt or "csv").lower()
+    if fmt == "json":
+        return json.dumps(
+            [{col: row.get(col) for col in EXPORT_COLUMNS} for row in rows],
+            ensure_ascii=False,
+            indent=2,
+        )
+    if fmt == "bibtex":
+        return "\n\n".join(_bibtex_entry(row) for row in rows)
+    import csv
+    import io
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow([CSV_HEADERS[col] for col in EXPORT_COLUMNS])
+    for row in rows:
+        writer.writerow(
+            row.get(col) if row.get(col) is not None else "" for col in EXPORT_COLUMNS
+        )
+    return buffer.getvalue()
+
+
+def _bibtex_entry(row: dict) -> str:
+    degree = row.get("degree") or ""
+    kind = "phdthesis" if "博士" in degree else "mastersthesis"
+    kind_zh = "博士学位论文" if "博士" in degree else "硕士学位论文"
+    title = str(row.get("title_zh") or "").replace("{", "").replace("}", "")
+    author = str(row.get("author") or "").replace("{", "").replace("}", "")
+    return (
+        f"@{kind}{{sjtu{row.get('paperid', '')},\n"
+        f"  title = {{{title}}},\n"
+        f"  author = {{{author}}},\n"
+        f"  school = {{Shanghai Jiao Tong University}},\n"
+        f"  year = {{{row.get('year') or ''}}},\n"
+        f"  type = {{{kind_zh}}}\n"
+        f"}}"
+    )
+
+
+@lib_app.command("export")
+def lib_export_command(
+    fmt: str = typer.Option("csv", "--format", help="csv/json/bibtex"),
+    out: Path = typer.Option(None, "--out", help="输出文件（缺省写 stdout）"),
+    status: str = typer.Option(None, "--status", help="只导出某状态"),
+) -> None:
+    """导出本地库清单。"""
+    with handle_errors():
+        store = open_store()
+        rows = store.list_theses_with_downloads(status=status)
+        text = export_rows(rows, fmt)
+        if out is None:
+            typer.echo(text)
+        else:
+            encoding = "utf-8-sig" if fmt.lower() == "csv" else "utf-8"
+            Path(out).write_text(text, encoding=encoding)
+            typer.echo(f"已写入 {out}")
