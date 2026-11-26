@@ -21,3 +21,5 @@ storage_state*.json
 .superpowers/
 spikes/
 
+# Design notes are kept locally, not published
+docs/

@@ -103,8 +103,6 @@ SJTU_LIVE=1 .venv/bin/pytest -m live -v        # 需会话 + 校内网
 .venv/bin/ruff check . && .venv/bin/mypy sjtu_thesis
 ```
 
-设计文档 `docs/superpowers/specs/`，实现计划 `docs/superpowers/plans/`。
-
 ## 📌 后续
 
 - **PDF → Markdown**：这些 PDF 是纯图片、没有文字层，需 OCR 与版面还原
