@@ -15,7 +15,7 @@ def login_command(
     timeout: float = typer.Option(300.0, "--timeout", help="等待扫码的秒数"),
 ) -> None:
     """用手机上的「交我办」或微信扫码登录 JAccount。"""
-    from .app import handle_errors
+    from .common import handle_errors
 
     store = AuthStore(session_path())
     with handle_errors():
