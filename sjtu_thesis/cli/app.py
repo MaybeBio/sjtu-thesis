@@ -26,6 +26,7 @@ def _root() -> None:
 
 
 def _register_commands() -> None:
+    from .download import download_command
     from .info import info_command
     from .login import login_command
     from .search import search_command
@@ -33,6 +34,7 @@ def _register_commands() -> None:
     main.command("login")(login_command)
     main.command("search")(search_command)
     main.command("info")(info_command)
+    main.command("download")(download_command)
 
 
 _register_commands()
