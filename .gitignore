@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Local data
+theses/
+*.pdf
+.work/
+session*.json
+storage_state*.json
+*.db
+
+# Scratch
+.superpowers/
+spikes/
+
+# Reference checkouts (separate git repos)
+SJTU_Thesis_Crawler/
+SJTU_ThesisCrawler_2026/
