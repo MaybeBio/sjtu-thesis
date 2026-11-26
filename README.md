@@ -32,7 +32,7 @@
 ```bash
 pipx install sjtu-thesis          # 推荐：独立环境，命令直接可用
 uv tool install sjtu-thesis       # 等价，uv 用户首选
-pip install --user sjtu-thesis    # 已习惯 pip 时；系统 Python 可能被 PEP 668 拦截
+pip install sjtu-thesis    # 已习惯 pip 时
 ```
 
 ```bash
@@ -50,9 +50,8 @@ sjtu-thesis download 160315            # ③ 下载、合成 PDF 到 ./theses
 
 ```bash
 git clone https://github.com/MaybeBio/sjtu-thesis && cd sjtu-thesis
-uv venv .venv && uv pip install -e ".[dev]"
-.venv/bin/python -m playwright install chromium
-source .venv/bin/activate
+pip install -e ".[dev]"      # 装进当前 Python 环境，建议先激活虚拟环境
+playwright install chromium
 ```
 </details>
 
@@ -111,10 +110,10 @@ sjtu-thesis lib verify                               # 校验文件、sha256、�
 ## 🛠 开发
 
 ```bash
-uv venv .venv && uv pip install -e ".[dev]"
-.venv/bin/pytest -q                            # 离线单测
-SJTU_LIVE=1 .venv/bin/pytest -m live -v        # 需会话 + 校内网
-.venv/bin/ruff check . && .venv/bin/mypy sjtu_thesis
+pip install -e ".[dev]"
+pytest -q                             # 离线单测
+SJTU_LIVE=1 pytest -m live -v         # 需会话 + 校内网
+ruff check . && mypy sjtu_thesis
 ```
 
 ## 📦 发布
