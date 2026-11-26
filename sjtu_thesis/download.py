@@ -1,0 +1,162 @@
+"""Single-thesis download orchestration and its persisted state machine."""
+
+from __future__ import annotations
+
+import hashlib
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from .assemble import build_pdf
+from .detail import parse_detail
+from .errors import (
+    AuthRequired,
+    CampusNetworkRequired,
+    IncompleteThesis,
+    ResolveError,
+)
+from .images import PageFetcher
+from .models import ThesisRecord
+from .paths import pdf_name, work_dir
+from .reader import open_reader, resolve_fid
+from .store import Store
+
+DETAIL_URL = "http://thesis.lib.sjtu.edu.cn/sub2.asp?paperid={paperid}"
+
+
+@dataclass
+class DownloadOptions:
+    out_dir: Path
+    jobs: int = 2
+    page_workers: int = 2
+    page_timeout: float = 120.0
+    force: bool = False
+    keep_images: bool = False
+    allow_placeholders: bool = False
+
+
+def _result(rec: ThesisRecord, status: str, **extra) -> dict:
+    payload = {
+        "paperid": rec.paperid,
+        "status": status,
+        "pdf_path": None,
+        "pages": None,
+        "missing": [],
+        "error": None,
+    }
+    payload.update(extra)
+    return payload
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _link_type(client, rec: ThesisRecord) -> str:
+    if rec.link_type:
+        return rec.link_type
+    html = client.get_html(DETAIL_URL.format(paperid=rec.paperid), expect_table=True)
+    return parse_detail(html).get("link_type") or "yanjiu"
+
+
+def download_one(client, store: Store, rec: ThesisRecord, opts: DownloadOptions) -> dict:
+    """Resolve, fetch every page, assemble the PDF and record the outcome.
+
+    Network failures that affect everything (expired session, no campus
+    network) propagate; per-thesis problems are recorded and returned.
+    """
+    store.upsert_thesis(rec)
+    existing = store.get_download(rec.paperid) or {}
+
+    if not rec.has_fulltext:
+        store.set_download(rec.paperid, status="embargoed", last_error="论文保密，无正文")
+        return _result(rec, "embargoed")
+
+    if not opts.force and existing.get("status") == "done":
+        pdf_path = existing.get("pdf_path")
+        if pdf_path and Path(pdf_path).exists():
+            return _result(rec, "done", pdf_path=pdf_path, pages=existing.get("pages_total"))
+
+    work = work_dir(opts.out_dir, rec.paperid)
+    attempts = int(existing.get("attempts") or 0) + 1
+    try:
+        store.set_download(rec.paperid, status="resolving", attempts=attempts, last_error=None)
+        link_type = _link_type(client, rec)
+        fid = resolve_fid(client, rec.paperid, link_type)
+        store.set_download(rec.paperid, status="downloading", fid=fid)
+
+        read = open_reader(client, fid)
+        store.set_download(
+            rec.paperid,
+            pages_total=read.page_total,
+            store_prefix=read.store_prefix,
+            pages_done=0,
+        )
+
+        ok, missing = PageFetcher(
+            client,
+            read,
+            work,
+            workers=opts.page_workers,
+            timeout=opts.page_timeout,
+        ).ensure_all()
+        store.set_download(rec.paperid, pages_done=len(ok), missing_pages=missing)
+
+        if missing and not opts.allow_placeholders:
+            raise IncompleteThesis(
+                f"缺少 {len(missing)} 页正文（{', '.join(map(str, missing[:20]))}），未生成 PDF。",
+                missing=missing,
+            )
+
+        store.set_download(rec.paperid, status="assembling")
+        out_path = Path(opts.out_dir) / pdf_name(rec)
+        meta = {
+            "title": rec.title_zh,
+            "author": rec.author,
+            "subject": " ".join(p for p in (rec.year, rec.degree, rec.department) if p),
+            "keywords": rec.mentor,
+        }
+        built = build_pdf(
+            work,
+            out_path,
+            read=read,
+            meta=meta,
+            allow_placeholders=opts.allow_placeholders,
+        )
+
+        store.set_download(
+            rec.paperid,
+            status="done",
+            pdf_path=str(built.path),
+            sha256=_sha256(built.path),
+            bytes=built.bytes,
+            pages_total=built.pages,
+            missing_pages=built.missing or None,
+            incomplete=int(bool(built.missing)),
+            last_error=None,
+        )
+        if not opts.keep_images:
+            shutil.rmtree(work, ignore_errors=True)
+        return _result(
+            rec,
+            "done",
+            pdf_path=str(built.path),
+            pages=built.pages,
+            missing=built.missing,
+        )
+    except (AuthRequired, CampusNetworkRequired):
+        store.set_download(rec.paperid, status="failed", last_error="网络或登录状态异常")
+        raise
+    except IncompleteThesis as exc:
+        store.set_download(rec.paperid, status="failed", last_error=str(exc))
+        return _result(rec, "failed", missing=exc.missing, error=str(exc))
+    except ResolveError as exc:
+        store.set_download(rec.paperid, status="failed", last_error=str(exc))
+        return _result(rec, "failed", error=str(exc))
+    except Exception as exc:  # noqa: BLE001 - recorded, never swallowed silently
+        store.set_download(rec.paperid, status="failed", last_error=f"{type(exc).__name__}: {exc}")
+        return _result(rec, "failed", error=f"{type(exc).__name__}: {exc}")
