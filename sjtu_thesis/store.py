@@ -84,6 +84,27 @@ CREATE VIRTUAL TABLE IF NOT EXISTS theses_fts USING fts5(
   title_zh, title_en, keywords, author, mentor, abstract,
   content='theses', content_rowid='rowid', tokenize='trigram'
 );
+
+CREATE TRIGGER IF NOT EXISTS theses_fts_ai AFTER INSERT ON theses BEGIN
+  INSERT INTO theses_fts(rowid, title_zh, title_en, keywords, author, mentor, abstract)
+  VALUES (new.rowid, new.title_zh, new.title_en, new.keywords, new.author,
+          new.mentor, new.abstract);
+END;
+
+CREATE TRIGGER IF NOT EXISTS theses_fts_ad AFTER DELETE ON theses BEGIN
+  INSERT INTO theses_fts(theses_fts, rowid, title_zh, title_en, keywords, author, mentor, abstract)
+  VALUES ('delete', old.rowid, old.title_zh, old.title_en, old.keywords, old.author,
+          old.mentor, old.abstract);
+END;
+
+CREATE TRIGGER IF NOT EXISTS theses_fts_au AFTER UPDATE ON theses BEGIN
+  INSERT INTO theses_fts(theses_fts, rowid, title_zh, title_en, keywords, author, mentor, abstract)
+  VALUES ('delete', old.rowid, old.title_zh, old.title_en, old.keywords, old.author,
+          old.mentor, old.abstract);
+  INSERT INTO theses_fts(rowid, title_zh, title_en, keywords, author, mentor, abstract)
+  VALUES (new.rowid, new.title_zh, new.title_en, new.keywords, new.author,
+          new.mentor, new.abstract);
+END;
 """
 
 _STRIP = re.compile(r"[\s　]+")
@@ -167,6 +188,44 @@ class Store:
         rows = self.conn.execute(
             "SELECT * FROM theses WHERE title_norm = ? ORDER BY year DESC, author",
             (normalise_title(title),),
+        ).fetchall()
+        return [self._row_to_record(r) for r in rows]
+
+    def search(self, q: str, limit: int = 20) -> list[ThesisRecord]:
+        """Substring search over the metadata.
+
+        FTS5's trigram tokenizer needs at least three characters, while very
+        common Chinese terms are two — those go through LIKE on the short
+        columns instead of returning nothing.
+        """
+        query = (q or "").strip()
+        if not query:
+            return []
+        if len(query) >= 3:
+            rows = self._search_fts(query, limit)
+            if rows is not None:
+                return rows
+        return self._search_like(query, limit)
+
+    def _search_fts(self, query: str, limit: int) -> list[ThesisRecord] | None:
+        escaped = query.replace('"', '""')
+        try:
+            rows = self.conn.execute(
+                "SELECT t.* FROM theses_fts f JOIN theses t ON t.rowid = f.rowid "
+                "WHERE theses_fts MATCH ? ORDER BY t.year DESC, t.author LIMIT ?",
+                (f'"{escaped}"', limit),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return None
+        return [self._row_to_record(r) for r in rows]
+
+    def _search_like(self, query: str, limit: int) -> list[ThesisRecord]:
+        pattern = f"%{query}%"
+        rows = self.conn.execute(
+            "SELECT * FROM theses WHERE title_zh LIKE ? OR title_en LIKE ? "
+            "OR keywords LIKE ? OR author LIKE ? OR mentor LIKE ? "
+            "ORDER BY year DESC, author LIMIT ?",
+            (pattern, pattern, pattern, pattern, pattern, limit),
         ).fetchall()
         return [self._row_to_record(r) for r in rows]
 
