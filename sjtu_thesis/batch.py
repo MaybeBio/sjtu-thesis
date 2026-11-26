@@ -80,3 +80,61 @@ def _with_detail(client, record: ThesisRecord) -> ThesisRecord:
     except Exception:
         return record
     return enrich(record, html)
+
+
+def retry_failed(store: Store, status: str = "failed") -> int:
+    """Move failed downloads back to the queue; returns how many moved."""
+    moved = 0
+    for row in store.list_downloads(status=status, limit=100000):
+        paperid = row["paperid"]
+        store.set_download(paperid, status="pending")
+        moved += 1
+    return moved
+
+
+def run_queue(
+    client,
+    store: Store,
+    *,
+    opts,
+    limit: int | None = None,
+    status: str = "pending",
+    on_result: Callable[[dict], None] | None = None,
+    fake_download: Callable[[ThesisRecord], dict] | None = None,
+) -> dict:
+    """Download everything in the queue, one thesis per worker."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    rows = store.list_downloads(status=status, limit=limit or 100000)
+    stats = {"done": 0, "failed": 0, "skipped": 0, "embargoed": 0, "total": len(rows)}
+
+    jobs = max(1, int(getattr(opts, "jobs", 1) or 1))
+
+    def work(row: dict) -> dict:
+        record = store.get_thesis(row["paperid"]) or ThesisRecord(
+            paperid=row["paperid"], title_zh=row.get("title_zh") or "", author="", year="", degree=""
+        )
+        if fake_download is not None:
+            return fake_download(record)
+        from .download import DownloadOptions, download_one
+
+        options = opts if isinstance(opts, DownloadOptions) else DownloadOptions(out_dir="theses")
+        return download_one(client, store, record, options)
+
+    def record_result(result: dict) -> None:
+        outcome = result.get("status", "failed")
+        key = outcome if outcome in stats else "failed"
+        stats[key] += 1
+        if on_result is not None:
+            on_result(result)
+
+    if jobs <= 1 or len(rows) <= 1:
+        for row in rows:
+            record_result(work(row))
+        return stats
+
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = [pool.submit(work, row) for row in rows]
+        for future in as_completed(futures):
+            record_result(future.result())
+    return stats
