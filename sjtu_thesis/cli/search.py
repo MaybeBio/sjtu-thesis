@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import io
 import json
-import sys
 from dataclasses import asdict
 
 import typer
@@ -66,7 +65,9 @@ def _print_table(records: list, total: int, last_page: int, page: int) -> None:
 
 def search_command(
     query: str = typer.Argument(..., help="检索词"),
-    by: str = typer.Option("topic", "--by", help="topic/title/keyword/author/department/subject/mentor/year"),
+    by: str = typer.Option(
+        "topic", "--by", help="topic/title/keyword/author/department/subject/mentor/year"
+    ),
     degree: str = typer.Option("both", "--degree", help="both/phd/master"),
     sort: str = typer.Option("year", "--sort", help="year/title"),
     page: int = typer.Option(1, "--page", help="起始页（每页 20 条）"),
@@ -115,11 +116,3 @@ def search_command(
             _print_table(records, total, last_page, page)
             if save:
                 typer.echo(f"已写入本地库 {len(records)} 条。", err=True)
-
-
-def main() -> None:
-    search_command()
-
-
-if __name__ == "__main__":  # pragma: no cover
-    sys.exit(main())

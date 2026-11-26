@@ -36,7 +36,7 @@ class DownloadOptions:
 
 
 def _result(rec: ThesisRecord, status: str, **extra) -> dict:
-    payload = {
+    payload: dict = {
         "paperid": rec.paperid,
         "status": status,
         "pdf_path": None,
@@ -54,6 +54,15 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _prune_empty_parent(work: Path) -> None:
+    """Drop ``.work/`` once the last thesis inside it is gone."""
+    parent = Path(work).parent
+    try:
+        parent.rmdir()
+    except OSError:
+        pass
 
 
 def _link_type(client, rec: ThesisRecord) -> str:
@@ -141,6 +150,7 @@ def download_one(client, store: Store, rec: ThesisRecord, opts: DownloadOptions)
         )
         if not opts.keep_images:
             shutil.rmtree(work, ignore_errors=True)
+            _prune_empty_parent(work)
         return _result(
             rec,
             "done",

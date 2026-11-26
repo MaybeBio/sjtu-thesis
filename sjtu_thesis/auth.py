@@ -12,8 +12,9 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import requests
 import segno
@@ -44,7 +45,7 @@ class SessionState:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 class AuthStore:
@@ -133,12 +134,12 @@ def qr_ascii(png: bytes) -> str:
     return _matrix_to_ascii(qr.matrix)
 
 
-def session_state_from_storage(raw: dict) -> SessionState:
+def session_state_from_storage(raw: Any) -> SessionState:
     """Build our state from a Playwright ``storage_state()`` dict."""
     return SessionState(cookies=list(raw.get("cookies") or []), saved_at=_now(), source="qr")
 
 
-def storage_state_for_browser(state: SessionState) -> dict:
+def storage_state_for_browser(state: SessionState) -> Any:
     """Build the ``storage_state`` dict Playwright expects from our state."""
     return {"cookies": list(state.cookies), "origins": []}
 

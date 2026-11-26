@@ -37,6 +37,15 @@ markers = ["live: needs campus network and a real session"]
 line-length = 100
 target-version = "py311"
 
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+  "B008",  # typer.Option/Argument/Fixture in defaults is the documented API
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]
+
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true

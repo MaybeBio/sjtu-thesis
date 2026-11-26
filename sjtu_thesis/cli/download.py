@@ -43,8 +43,8 @@ def _resolve_titles(store, titles: list[str]) -> list[ThesisRecord]:
             raise SystemExit(EXIT_AMBIGUOUS)
         if not hits:
             typer.echo(
-                f"本地库中未找到题名「{title}」。请先运行 `sjtu-thesis search \"{title}\" --by title --save`，"
-                "再按显示的 paperid 下载。",
+                f"本地库中未找到题名「{title}」。请先运行 "
+                f"`sjtu-thesis search \"{title}\" --by title --save`，再按显示的 paperid 下载。",
                 err=True,
             )
             raise SystemExit(EXIT_FAIL)

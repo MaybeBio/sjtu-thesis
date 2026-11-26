@@ -59,3 +59,28 @@ def test_update_refreshes_index(tmp_path):
         ThesisRecord("2", "量子纠缠态检测与数学工具", "B", "2024", "博士")
     )
     assert [r.paperid for r in s.search("数学工具")] == ["2"]
+
+
+def test_rows_written_before_triggers_can_still_be_deleted(tmp_path):
+    """A library whose rows predate the FTS triggers must stay usable.
+
+    Deleting such a row runs FTS5's 'delete' command for an entry the index
+    never had, which SQLite reports as "database disk image is malformed".
+    ``migrate`` has to rebuild the index so this cannot happen.
+    """
+    from sjtu_thesis.store import Store
+
+    s = Store(tmp_path / "lib.db")
+    s.migrate()
+    s.conn.execute("DROP TRIGGER theses_fts_ai")
+    s.conn.execute(
+        "INSERT INTO theses(paperid, title_zh, title_norm, title_en, keywords, author, "
+        "mentor, abstract) VALUES ('old', '旧数据', '旧数据', 'x', 'y', 'z', 'w', '摘要内容')"
+    )
+    s.conn.commit()
+
+    s.migrate()  # must notice the index is short and rebuild it
+
+    s.conn.execute("DELETE FROM theses WHERE paperid = 'old'")
+    s.conn.commit()
+    assert s.get_thesis("old") is None

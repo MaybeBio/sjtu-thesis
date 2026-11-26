@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from .detail import enrich
 from .errors import AuthRequired, CampusNetworkRequired, SjtuThesisError
@@ -112,13 +113,21 @@ def run_queue(
 
     def work(row: dict) -> dict:
         record = store.get_thesis(row["paperid"]) or ThesisRecord(
-            paperid=row["paperid"], title_zh=row.get("title_zh") or "", author="", year="", degree=""
+            paperid=row["paperid"],
+            title_zh=row.get("title_zh") or "",
+            author="",
+            year="",
+            degree="",
         )
         if fake_download is not None:
             return fake_download(record)
         from .download import DownloadOptions, download_one
 
-        options = opts if isinstance(opts, DownloadOptions) else DownloadOptions(out_dir="theses")
+        options = (
+            opts
+            if isinstance(opts, DownloadOptions)
+            else DownloadOptions(out_dir=Path("theses"))
+        )
         return download_one(client, store, record, options)
 
     def record_result(result: dict) -> None:

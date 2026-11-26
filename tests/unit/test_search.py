@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import lxml.html as LH
-
 from sjtu_thesis.search import build_url, parse_last_page, parse_results, parse_total
 
 FIXTURE = Path("tests/fixtures/search.html")

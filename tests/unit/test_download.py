@@ -100,6 +100,7 @@ def test_full_pipeline_produces_pdf(tmp_path):
     assert s.get_download("3")["sha256"]
     with pymupdf.open(out["pdf_path"]) as doc:
         assert doc.page_count == 2
+    assert not (tmp_path / ".work").exists()  # scratch dirs cleaned up, parents too
 
 
 def test_missing_pages_mark_failed_and_keep_images(tmp_path):

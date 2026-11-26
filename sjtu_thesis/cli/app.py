@@ -27,10 +27,10 @@ def _root() -> None:
 
 def _register_commands() -> None:
     from .batch import batch_app
-    from .lib import lib_app
     from .doctor import doctor_command
     from .download import download_command
     from .info import info_command
+    from .lib import lib_app
     from .login import login_command
     from .search import search_command
 

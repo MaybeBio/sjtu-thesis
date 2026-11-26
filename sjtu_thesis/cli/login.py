@@ -6,7 +6,8 @@ import sys
 
 import typer
 
-from ..auth import AuthStore, login as do_login, qr_ascii  # noqa: F401  (qr_ascii re-exported for callers)
+from ..auth import AuthStore, qr_ascii  # noqa: F401  (qr_ascii re-exported for callers)
+from ..auth import login as do_login
 from ..paths import session_path
 
 

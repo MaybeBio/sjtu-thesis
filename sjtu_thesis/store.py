@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .models import ThesisRecord
@@ -39,6 +39,7 @@ DOWNLOAD_FIELDS = (
     "bytes",
     "last_error",
 )
+SCHEMA_VERSION = 1
 STATUSES = ("pending", "resolving", "downloading", "assembling", "done", "failed", "embargoed")
 
 SCHEMA = """
@@ -112,7 +113,7 @@ _PUNCT = re.compile(r"[，。、；：？！“”‘’（）《》〈〉【】
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 def normalise_title(title: str) -> str:
@@ -144,6 +145,25 @@ class Store:
     def migrate(self) -> None:
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        self._sync_index()
+
+    def _sync_index(self) -> None:
+        """Keep the FTS index aligned with the content table.
+
+        Rows written before the triggers existed have no index entry, and
+        FTS5 reports deleting one of those as "database disk image is
+        malformed". Rebuilding is cheap for a personal library and makes the
+        upgrade path safe.
+        """
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        theses = self.conn.execute("SELECT COUNT(*) FROM theses").fetchone()[0]
+        # COUNT(*) on the FTS table reads the content table, so it can never
+        # reveal a gap; the docsize shadow table counts real index entries.
+        indexed = self.conn.execute("SELECT COUNT(*) FROM theses_fts_docsize").fetchone()[0]
+        if version < SCHEMA_VERSION or theses != indexed:
+            self.conn.execute("INSERT INTO theses_fts(theses_fts) VALUES('rebuild')")
+            self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.conn.commit()
 
     # -- theses ------------------------------------------------------------
     def upsert_thesis(self, rec: ThesisRecord) -> None:
