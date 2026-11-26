@@ -57,11 +57,13 @@ playwright install chromium
 
 ## 🧰 命令速查
 
+完整参数与示例见 **[USAGE.md](USAGE.md)**。
+
 | 命令 | 用途 |
 |---|---|
 | `login` | 扫码登录；会话存 `~/.config/sjtu-thesis/session.json`（0600，不存密码） |
 | `doctor` | 四项自检：代理 / 主站 / 会话 / 正文图片 |
-| `search` | 按主题、题名、关键词、作者、院系、专业、导师、年份检索；`--json` `--csv` `--save` |
+| `search` | 按主题、题名、关键词、作者、院系、专业、导师、年份检索；`--json` `--csv` `--save` `--wide` |
 | `info` | 单篇元数据与摘要 |
 | `download` | `download <paperid>` 或 `--title "完整题名"`；`--jobs` 并发，`--force` 重下 |
 | `batch` | `harvest` 采元数据、`download` 按队列下载、`retry` 失败重入队 |

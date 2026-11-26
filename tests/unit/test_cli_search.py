@@ -84,3 +84,70 @@ def test_info_json_uses_detail_abstract(tmp_path, monkeypatch):
     data = json.loads(res.stdout)
     assert data["abstract"].startswith("随着社会")
     assert data["paperid"] == "1"
+
+
+def test_wide_table_shows_department_and_major(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from typer.testing import CliRunner
+
+    from sjtu_thesis.cli import search as search_mod
+    from sjtu_thesis.cli.app import main
+
+    html = Path("tests/fixtures/search.html").read_text("utf-8")
+    monkeypatch.setattr(
+        search_mod,
+        "make_client",
+        lambda: type("C", (), {"get_html": lambda self, u, **kw: html})(),
+    )
+    from rich.console import Console
+
+    monkeypatch.setattr(search_mod, "console", Console(width=200))
+    res = CliRunner().invoke(main, ["search", "机器学习", "--wide"])
+    assert res.exit_code == 0
+    assert "院系" in res.stdout and "专业" in res.stdout
+    assert "(036)" in res.stdout  # a department code from the fixture
+
+
+def test_default_table_stays_compact(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from typer.testing import CliRunner
+
+    from sjtu_thesis.cli import search as search_mod
+    from sjtu_thesis.cli.app import main
+
+    html = Path("tests/fixtures/search.html").read_text("utf-8")
+    monkeypatch.setattr(
+        search_mod,
+        "make_client",
+        lambda: type("C", (), {"get_html": lambda self, u, **kw: html})(),
+    )
+    from rich.console import Console
+
+    monkeypatch.setattr(search_mod, "console", Console(width=200))
+    res = CliRunner().invoke(main, ["search", "机器学习"])
+    assert res.exit_code == 0
+    assert "(036)" not in res.stdout
+
+
+def test_wide_on_narrow_terminal_warns(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from rich.console import Console
+    from typer.testing import CliRunner
+
+    from sjtu_thesis.cli import search as search_mod
+    from sjtu_thesis.cli.app import main
+
+    html = Path("tests/fixtures/search.html").read_text("utf-8")
+    monkeypatch.setattr(
+        search_mod,
+        "make_client",
+        lambda: type("C", (), {"get_html": lambda self, u, **kw: html})(),
+    )
+    monkeypatch.setattr(search_mod, "console", Console(width=90))
+    res = CliRunner().invoke(main, ["search", "机器学习", "--wide"])
+    assert res.exit_code == 0
+    combined = (res.stdout or "") + (res.stderr or "")
+    assert "120" in combined and "--json" in combined
