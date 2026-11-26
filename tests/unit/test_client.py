@@ -79,3 +79,11 @@ def test_empty_result_page_passes_expect_table():
     c = Client(FakeSession([empty]))
     html = c.get_html("http://thesis.lib.sjtu.edu.cn/sub.asp?page=1", expect_table=True)
     assert "共 0 条记录" in html
+
+
+def test_empty_result_matches_real_markup():
+    """The site wraps the count in <font>, so a plain regex misses it."""
+    from sjtu_thesis.client import is_empty_result
+
+    html = '<font size="-1">主题：<font color="#990000">xyz</font>，共 <font color="#990000">0 </font> 条记录</font>'
+    assert is_empty_result(html) is True

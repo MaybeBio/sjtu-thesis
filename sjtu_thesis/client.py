@@ -33,8 +33,13 @@ MIN_JPEG_BYTES = 5000
 
 
 def is_empty_result(html: str) -> bool:
-    """True when the page says the query legitimately matched nothing."""
-    return _EMPTY_RESULT.search(html) is not None
+    """True when the page says the query legitimately matched nothing.
+
+    The site renders the count as ``共 <font color=…>0 </font> 条记录``, so the
+    tags have to go before the text is matched.
+    """
+    text = re.sub(r"<[^>]+>", " ", html)
+    return _EMPTY_RESULT.search(text) is not None
 
 
 def _looks_like_login(resp: requests.Response) -> bool:
