@@ -21,6 +21,3 @@ storage_state*.json
 .superpowers/
 spikes/
 
-# Reference checkouts (separate git repos)
-SJTU_Thesis_Crawler/
-SJTU_ThesisCrawler_2026/
