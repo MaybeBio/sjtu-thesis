@@ -26,6 +26,7 @@ def _root() -> None:
 
 
 def _register_commands() -> None:
+    from .batch import batch_app
     from .download import download_command
     from .info import info_command
     from .login import login_command
@@ -35,6 +36,7 @@ def _register_commands() -> None:
     main.command("search")(search_command)
     main.command("info")(info_command)
     main.command("download")(download_command)
+    main.add_typer(batch_app, name="batch")
 
 
 _register_commands()
