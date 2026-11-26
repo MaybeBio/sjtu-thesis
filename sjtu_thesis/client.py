@@ -94,6 +94,16 @@ class Client:
         return bool(self._refresh and self._refresh())
 
     # -- public ------------------------------------------------------------
+    def request(
+        self,
+        url: str,
+        *,
+        referer: str | None = None,
+        allow_redirects: bool = False,
+    ) -> requests.Response:
+        """Raw request for callers that walk redirect chains themselves."""
+        return self._request(url, referer=referer, allow_redirects=allow_redirects)
+
     def get_html(self, url: str, *, expect_table: bool = False) -> str:
         """Fetch a page as UTF-8 text, refreshing the session once if needed.
 
