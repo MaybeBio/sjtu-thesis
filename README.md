@@ -123,18 +123,8 @@ ruff check . && mypy sjtu_thesis
 ```bash
 uv build                                         # 构建 wheel + sdist
 uvx twine check dist/*                           # 校验 README 在 PyPI 的渲染
-uvx twine upload --repository testpypi dist/*    # 先演练（需 .pypirc 的 [testpypi] 段）
 uvx twine upload dist/*                          # 正式发布
 ```
-
-- 凭证写在 `~/.pypirc`（`username = __token__`），记得 `chmod 600`。
-- 发版前改 `pyproject.toml` 的 `version`。PyPI 上的版本**不可覆盖、不可删除**，只能 yank。
-- 发布后用户这样安装：
-
-  ```bash
-  pipx install sjtu-thesis          # 或：uv tool install sjtu-thesis
-  uvx playwright install chromium   # 首次使用前跑一次
-  ```
 
 ## 📌 后续
 
@@ -143,4 +133,4 @@ uvx twine upload dist/*                          # 正式发布
 
 ## 声明
 
-仅供个人学习研究，下载内容受版权保护，请勿传播或公开分享。保密论文不提供正文，工具如实记录并跳过。
+`仅供个人学习研究，下载内容受版权保护，请勿传播或公开分享。保密论文不提供正文，工具如实记录并跳过。`
