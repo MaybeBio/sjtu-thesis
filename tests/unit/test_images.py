@@ -192,3 +192,90 @@ def test_on_page_progress_callback_reports_each_page(tmp_path):
     rs = ReadSession(fid="f", store_prefix="p", page_total=3, page_width=100, page_height=140)
     PageFetcher(Ok(), rs, tmp_path, workers=1, on_page=lambda done, total: seen.append((done, total))).ensure_all()
     assert seen == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_progress_counts_successes_not_attempts(tmp_path):
+    """Retrying 失败的页不能把进度条撑过总页数。"""
+    from sjtu_thesis.images import PageFetcher
+    from sjtu_thesis.models import ReadSession
+
+    class Rounds(StubClient):
+        pass
+
+    rs = ReadSession(fid="f", store_prefix="p", page_total=8, page_width=1000, page_height=1400)
+    stub = Rounds(rounds=(3, 5, 99))
+    seen: list[tuple[int, int]] = []
+
+    def bump(rounds_seen):
+        stub.round += 1
+        rounds_seen.append(1)
+
+    seen_rounds: list[int] = []
+    pf = PageFetcher(
+        stub,
+        rs,
+        tmp_path,
+        workers=1,
+        sleep=lambda _: bump(seen_rounds),
+        on_page=lambda done, total: seen.append((done, total)),
+    )
+    ok, missing = pf.ensure_all()
+    assert missing == []
+    assert [d for d, _ in seen] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert max(d for d, _ in seen) <= 8
+    assert all(t == 8 for _, t in seen)
+
+
+def test_missing_pages_are_primed_through_the_viewer(tmp_path):
+    """服务端只在阅读器请求某个页时生成图片；直连 404 时要先触发。"""
+    from sjtu_thesis.errors import ImageNotReady
+    from sjtu_thesis.images import PageFetcher
+    from sjtu_thesis.models import ReadSession
+
+    class Priming:
+        def __init__(self):
+            self.primed: list[str] = []
+            self.ready = False
+
+        def request(self, url, **kwargs):
+            if "jumpServlet" in url:
+                self.primed.append(url)
+                self.ready = True
+            return type("R", (), {"status_code": 200, "headers": {}, "content": b"{}"})()
+
+        def get_image(self, url, referer):
+            if not self.ready:
+                raise ImageNotReady("not generated")
+            return JPEG
+
+    client = Priming()
+    rs = ReadSession(fid="FID123", store_prefix="p", page_total=3, page_width=100, page_height=140)
+    ok, missing = PageFetcher(
+        client, rs, tmp_path, workers=1, timeout=5, sleep=lambda _: None
+    ).ensure_all()
+    assert ok == [1, 2, 3] and missing == []
+    assert any("jumpServlet?page=1" in u for u in client.primed)
+    assert any("jumpServlet?page=3" in u for u in client.primed)
+    assert all("fid=FID123" in u for u in client.primed)
+
+
+def test_cached_pages_are_not_primed(tmp_path):
+    from PIL import Image, ImageDraw
+
+    from sjtu_thesis.images import PageFetcher
+    from sjtu_thesis.models import ReadSession
+
+    image = Image.new("RGB", (120, 170), "white")
+    ImageDraw.Draw(image).text((10, 10), "x", fill="black")
+    image.save(tmp_path / "P01_00001.jpg", "JPEG", quality=95)
+
+    class NoPrime:
+        def request(self, url, **kwargs):
+            raise AssertionError("已完成页不应触发 jumpServlet")
+
+        def get_image(self, url, referer):
+            return JPEG
+
+    rs = ReadSession(fid="f", store_prefix="p", page_total=1, page_width=100, page_height=140)
+    ok, missing = PageFetcher(NoPrime(), rs, tmp_path).ensure_all()
+    assert ok == [1] and missing == []

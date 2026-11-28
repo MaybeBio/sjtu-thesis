@@ -86,10 +86,13 @@ class Client:
         *,
         referer: str | None = None,
         allow_redirects: bool = True,
+        extra_headers: dict[str, str] | None = None,
     ) -> requests.Response:
         headers = {"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9"}
         if referer:
             headers["Referer"] = referer
+        if extra_headers:
+            headers.update(extra_headers)
         with self._request_lock:
             self._throttle()
             return self._sess.get(
@@ -114,9 +117,15 @@ class Client:
         *,
         referer: str | None = None,
         allow_redirects: bool = False,
+        extra_headers: dict[str, str] | None = None,
     ) -> requests.Response:
         """Raw request for callers that walk redirect chains themselves."""
-        return self._request(url, referer=referer, allow_redirects=allow_redirects)
+        return self._request(
+            url,
+            referer=referer,
+            allow_redirects=allow_redirects,
+            extra_headers=extra_headers,
+        )
 
     def get_html(self, url: str, *, expect_table: bool = False) -> str:
         """Fetch a page as UTF-8 text, refreshing the session once if needed.

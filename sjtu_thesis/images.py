@@ -24,6 +24,7 @@ from .reader import READER_BASE, image_url
 
 MIN_JPEG_BYTES = 5000
 MAX_RETRY_DELAY = 10.0
+PRIME_URL = READER_BASE + "jumpServlet?page={page}&fid={fid}"
 
 
 def validate_jpeg(data: bytes) -> bool:
@@ -77,6 +78,27 @@ class PageFetcher:
         self._clock = clock
 
     # -- internals ---------------------------------------------------------
+    def _prime(self, page: int) -> None:
+        """Ask the viewer to generate this page.
+
+        The server only renders page images when the reader asks for the
+        window around a page (that is what its own JS does via jumpServlet).
+        Without this, a direct 404 for a page that the web viewer *can* show
+        would be retried forever.
+        """
+        url = PRIME_URL.format(page=page, fid=self._read.fid)
+        try:
+            self._client.request(
+                url,
+                referer=self._referer,
+                allow_redirects=False,
+                extra_headers={"X-Requested-With": "XMLHttpRequest"},
+            )
+        except Exception:
+            # A failed prime is not fatal: the round will report the page as
+            # missing and try again.
+            pass
+
     def _fetch(self, page: int) -> tuple[int, bool]:
         url = image_url(self._read.store_prefix, page)
         try:
@@ -102,7 +124,7 @@ class PageFetcher:
         self,
         pages: list[int],
         deadline: float | None = None,
-        on_progress: Callable[[], None] | None = None,
+        on_success: Callable[[int], None] | None = None,
     ) -> tuple[list[int], list[int]]:
         done: list[int] = []
         failed: list[int] = []
@@ -122,8 +144,8 @@ class PageFetcher:
                     except Exception:
                         page, ok = futures[future], False
                     (done if ok else failed).append(page)
-                    if on_progress is not None:
-                        on_progress()
+                    if ok and on_success is not None:
+                        on_success(page)
             except TimeoutError:
                 # The deadline is a wall-clock bound: stop waiting and report
                 # whatever has not arrived.
@@ -148,23 +170,29 @@ class PageFetcher:
 
         start = self._clock()
         deadline = start + self._timeout
-        done_total = len(ok)
+        finished = set(ok)
 
-        def bump() -> None:
-            nonlocal done_total
-            done_total += 1
+        def count(page: int) -> None:
+            # Count pages that reached disk, never attempts: retrying a 404
+            # must not push the progress bar past the total.
+            if page in finished:
+                return
+            finished.add(page)
             if self._on_page is not None:
-                self._on_page(done_total, total)
+                self._on_page(len(finished), total)
 
         delay = self._retry_delay
         while pending:
-            done, pending = self._round(pending, deadline=deadline, on_progress=bump)
-            ok.extend(done)
+            done, pending = self._round(pending, deadline=deadline, on_success=count)
+            finished.update(done)
             if not pending:
                 break
             if self._clock() >= deadline:
                 break
+            # Pages the viewer has not touched yet may still be unrendered.
+            for page in pending:
+                self._prime(page)
             self._sleep(delay)
             delay = min(delay * 2, MAX_RETRY_DELAY)
 
-        return sorted(ok), sorted(pending)
+        return sorted(finished), sorted(pending)

@@ -133,7 +133,10 @@ def download_one(client, store: Store, rec: ThesisRecord, opts: DownloadOptions)
 
         if missing and not opts.allow_placeholders:
             raise IncompleteThesis(
-                f"缺少 {len(missing)} 页正文（{', '.join(map(str, missing[:20]))}），未生成 PDF。",
+                f"缺少 {len(missing)} 页正文（{', '.join(map(str, missing[:20]))}），未生成 PDF。"
+                "这些页在网页阅读器中同样打不开：服务端未能把源 PDF 转成页面图片，"
+                "常见于源文件损坏。"
+                "可加 --allow-placeholders 生成带占位页的版本，或稍后重试。",
                 missing=missing,
             )
 
