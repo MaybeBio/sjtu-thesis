@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sjtu-thesis"
-version = "0.1.0"
+version = "0.1.1"
 description = "CLI for searching, downloading and managing SJTU degree theses"
 readme = "README.md"
 license = "MIT"
